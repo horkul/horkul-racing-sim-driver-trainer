@@ -1,0 +1,164 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { turnIn, unwind, unwindDuration, steerTarget, steerTimeline, resample, averageTraces, sampleAt } from '../web/js/curves.js';
+import { SteeringSession, scoreRep, sessionTarget, JerkDetector, STEER_DEFAULTS } from '../web/js/steer.js';
+
+const P = { angle: 90, T: 0.6, hold: 1, tauIn: 0.25, tauOut: 0.3 };
+const HZ = 60;
+
+// Deterministic noise.
+function noise(seed = 1) {
+  let s = seed;
+  return () => { s = (s * 16807) % 2147483647; return (s / 2147483647 - 0.5) * 2; };
+}
+
+// Build a trace from a function of time over one repetition.
+function trace(fn, p = P, extra = 0.25) {
+  const end = steerTimeline(p).end + extra;
+  const out = [];
+  for (let i = 0; i <= Math.round(end * HZ); i++) out.push([i / HZ, fn(i / HZ)]);
+  return out;
+}
+function jerksOf(tr, p = P) {
+  const d = new JerkDetector();
+  for (const [t, a] of tr) d.update(t, a, steerTarget(t, p).phase, Math.sign(p.angle));
+  return d.count;
+}
+const ideal = (t) => steerTarget(t, P).angle;
+
+test('turn-in starts slow and is quickest at the final angle', () => {
+  assert.equal(turnIn(0, 90, 0.6, 0.25), 0);
+  assert.equal(turnIn(0.6, 90, 0.6, 0.25), 90);
+  const early = turnIn(0.1, 90, 0.6, 0.25) - turnIn(0, 90, 0.6, 0.25);
+  const late = turnIn(0.6, 90, 0.6, 0.25) - turnIn(0.5, 90, 0.6, 0.25);
+  assert.ok(late > 3 * early, `late step ${late} vs early ${early}`);
+  assert.ok(turnIn(0.3, 90, 0.6, 0.25) < 45, 'less than half way at half time');
+});
+
+test('unwind is quickest leaving the angle and eases into the centre', () => {
+  assert.equal(unwind(0, 90, 0.3), 90);
+  assert.ok(Math.abs(unwind(0.3, 90, 0.3) - 90 * Math.exp(-1)) < 1e-9);
+  assert.ok(Math.abs(unwind(unwindDuration(0.3), 90, 0.3) - 1.8) < 1e-9, '98% back');
+  const first = unwind(0, 90, 0.3) - unwind(0.1, 90, 0.3);
+  const last = unwind(0.8, 90, 0.3) - unwind(0.9, 90, 0.3);
+  assert.ok(first > 10 * last);
+});
+
+test('timeline: turn-in, hold, unwind, done; left turns are negative', () => {
+  assert.equal(steerTarget(0.3, P).phase, 'turn-in');
+  assert.equal(steerTarget(1.0, P).phase, 'hold');
+  assert.equal(steerTarget(1.0, P).angle, 90);
+  assert.equal(steerTarget(1.7, P).phase, 'unwind');
+  assert.equal(steerTarget(3, P).phase, 'done');
+  assert.equal(steerTarget(1.0, { ...P, angle: -90 }).angle, -90);
+});
+
+test('resample and average', () => {
+  const tr = [[0, 0], [1, 10]];
+  assert.equal(sampleAt(tr, 0.5), 5);
+  assert.equal(sampleAt(tr, 2), 10);
+  const g = resample(tr, 1, 4);
+  assert.deepEqual(g, [0, 2.5, 5, 7.5, 10]);
+  assert.deepEqual(averageTraces([[0, 2], [2, 4]]), [1, 3]);
+});
+
+test('following the guide exactly scores high', () => {
+  const tr = trace(ideal);
+  const r = scoreRep(tr, P, jerksOf(tr));
+  assert.ok(r.score >= 95, JSON.stringify(r));
+  assert.equal(r.jerks, 0);
+  assert.equal(r.corrections, 0);
+  assert.ok(Math.abs(r.lag) < 0.02);
+});
+
+test('following with sensor noise still scores high and finds no jerks', () => {
+  const n = noise(7);
+  const tr = trace((t) => ideal(t) + 0.4 * n());
+  const j = jerksOf(tr);
+  const r = scoreRep(tr, P, j);
+  assert.equal(j, 0);
+  assert.ok(r.score >= 85, JSON.stringify(r));
+});
+
+test('a late driver is caught by timing, not shape', () => {
+  const tr = trace((t) => ideal(t - 0.2));
+  const r = scoreRep(tr, P, jerksOf(tr));
+  assert.ok(Math.abs(r.lag - 0.2) < 0.03, `lag ${r.lag}`);
+  assert.ok(r.shapeScore >= 90, `shape ${r.shapeScore}`);
+  assert.ok(r.timingScore <= 55, `timing ${r.timingScore}`);
+});
+
+test('a stabbed turn-in (stop, then push again) counts a jerk', () => {
+  // Quick move to 45, pause, then a second quick move to 90.
+  const stab = (t) => {
+    if (t < 0.6) return t < 0.15 ? 45 * (t / 0.15) : t < 0.4 ? 45 : 45 + 45 * ((t - 0.4) / 0.2);
+    return ideal(t);
+  };
+  const tr = trace(stab);
+  const j = jerksOf(tr);
+  assert.ok(j >= 1, `jerks ${j}`);
+  const r = scoreRep(tr, P, j);
+  assert.ok(r.score < scoreRep(trace(ideal), P, 0).score - 10);
+});
+
+test('a second push during the unwind counts a jerk', () => {
+  const tl = steerTimeline(P);
+  const fn = (t) => {
+    if (t < tl.holdEnd) return ideal(t);
+    const u = t - tl.holdEnd;
+    // Unwind half way, stop for 0.3 s, then snap back.
+    if (u < 0.15) return 90 - 45 * (u / 0.15);
+    if (u < 0.45) return 45;
+    if (u < 0.6) return 45 - 45 * ((u - 0.45) / 0.15);
+    return 0;
+  };
+  assert.ok(jerksOf(trace(fn)) >= 1);
+});
+
+test('overshooting the final angle and winding back counts a correction', () => {
+  const fn = (t) => (t >= 0.6 && t < 0.9 ? 105 : ideal(t));
+  const r = scoreRep(trace(fn), P, 0);
+  assert.equal(r.corrections, 1);
+});
+
+test('direction: a left turn scores the same as a right turn', () => {
+  const L = { ...P, angle: -90 };
+  const tr = trace((t) => steerTarget(t, L).angle, L);
+  const r = scoreRep(tr, L, jerksOf(tr, L));
+  assert.ok(r.score >= 95);
+});
+
+test('random mode draws one target within the ranges', () => {
+  let i = 0;
+  const seq = [0.5, 0.25, 0.9];
+  const tg = sessionTarget({ ...STEER_DEFAULTS, random: true, ranges: { angle: [40, 120], T: [0.4, 1.2] } }, () => seq[i++]);
+  assert.equal(Math.abs(tg.angle), 80);
+  assert.equal(tg.T, 0.6);
+  assert.equal(Math.sign(tg.angle), 1);
+});
+
+test('session: countdown beeps, repeats with a 3 s pause, scorecard averages reps', () => {
+  const s = new SteeringSession({ ...P });
+  s.start(0);
+  const events = [];
+  const tl = steerTimeline(s.target);
+  const total = 3 + 3 * (tl.end + 0.25 + 3) - 1; // stop during the 4th pause
+  for (let i = 0; i <= total * HZ; i++) {
+    const t = i / HZ;
+    const out = s.update(t, out0(t));
+    events.push(...out.events);
+  }
+  function out0(t) {
+    // Follow the guide whenever a repetition is running.
+    return s.state === 'rep' ? steerTarget(t - s.repStart, s.target).angle : 0;
+  }
+  const beeps = events.filter((e) => e.type === 'beep');
+  assert.ok(beeps.length >= 9, `beeps ${beeps.length}`);
+  assert.equal(events.filter((e) => e.type === 'rep-done').length, 3);
+  const card = s.stop();
+  assert.equal(card.reps, 3);
+  assert.ok(card.avg >= 90, JSON.stringify({ avg: card.avg, scores: card.scores }));
+  assert.equal(card.expected.length, card.average.length);
+  const maxGap = Math.max(...card.expected.map((e, i) => Math.abs(e - card.average[i])));
+  assert.ok(maxGap < 8, `max gap ${maxGap}`);
+});

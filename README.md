@@ -1,0 +1,30 @@
+# iRacing Driver Trainer
+
+Drills and slip angle alerts for iRacing, running locally in your browser.
+
+## Start it
+
+1. Install Python 3.8 or newer (python.org), ticking "Add python.exe to PATH".
+2. Double-click `run.bat`. Your browser opens http://localhost:8765
+   (use Chrome or Edge). Keep the black window open while you use the app.
+3. Press a pedal once so the browser can see the wheel.
+4. Click **Setup**, pick your Moza R9, and map each control:
+   press **Detect** next to a control and move it for 3 seconds,
+   then press **Set released** and **Set fully pressed** for each pedal.
+   For steering, enter the wheel rotation set in Moza Pit House
+   (for example 900) and press **Set centre** with the wheel straight.
+5. Click **Sound off** to turn sound on.
+
+The page has to come from `trainer.py` (http://localhost:8765), not be
+opened as a file: browsers only report game controllers to secure pages.
+
+## Status
+
+- Step 1, shell and inputs: done.
+- Step 2, steering drill: done. Pick Steering, set the target, press Start and follow the blue wheel. Press Stop for the scorecard.
+- Step 3, trail braking drill: done. Pick Trail braking, choose a preset or set the target, press Start. Brake past the start pressure, then release along the blue line: low beeps mean release faster, high beeps mean hold it longer. Press Stop for the scorecard.
+- Step 4, slip angle mode: done, waiting on a sign check against a real MX-5 lap. It needs `pip install pyirsdk` once. Run `run.bat`, open Slip angles and get in the car. To look at a lap, press Alt+L in the car to record, then load the .ibt file from Documents\iRacing\telemetry with "Load .ibt file". To try the page without iRacing: `python trainer.py --fake-iracing`.
+
+## Development
+
+Tests need Node.js 18+: `npm test` (or `node --test tests/*.test.mjs`).

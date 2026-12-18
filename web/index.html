@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>iRacing Driver Trainer</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="mark"></span><span>iRacing Driver Trainer</span></div>
+  <nav class="modes" role="tablist" aria-label="Mode">
+    <button role="tab" data-mode="slip">Slip angles</button>
+    <button role="tab" data-mode="trail">Trail braking</button>
+    <button role="tab" data-mode="steer">Steering</button>
+  </nav>
+  <div class="status">
+    <span id="st-wheel" class="pill off" title="Wheel and pedals">Wheel: not found</span>
+    <span id="st-iracing" class="pill off" title="iRacing telemetry (slip angle mode)">iRacing: off</span>
+    <button id="btn-sound" class="pill off" title="Browsers allow sound only after a click">Sound off</button>
+    <button id="btn-setup" class="pill">Setup</button>
+  </div>
+</header>
+
+<main>
+  <section class="mode drill" data-panel="slip">
+    <aside class="side">
+      <h3>Car</h3>
+      <label>Profile <select data-slip="profile"></select></label>
+      <label class="check"><input data-slip="autoProfile" type="checkbox"> Pick from the car iRacing reports</label>
+      <p class="hint" data-val="car-data"></p>
+      <h3>Target window</h3>
+      <label>Front from <input data-win="front.0" type="number" min="0" max="30" step="0.5"> to <input data-win="front.1" type="number" min="0" max="30" step="0.5">°</label>
+      <label>Rear from <input data-win="rear.0" type="number" min="0" max="30" step="0.5"> to <input data-win="rear.1" type="number" min="0" max="30" step="0.5">°</label>
+      <p class="hint">Saved with the car profile. Edit car data in Setup.</p>
+      <h3>Alerts</h3>
+      <label class="check"><input data-slip="alertFront" type="checkbox"> Front in window: low tone</label>
+      <label class="check"><input data-slip="alertRear" type="checkbox"> Rear in window: high tone</label>
+      <label>Minimum speed <output data-out="minSpeed"></output><input data-slip="minSpeed" type="range" min="0" max="100" step="5"></label>
+      <p class="hint">Below this the estimate isn't reliable, so nothing is shown.</p>
+    </aside>
+
+    <div class="stage">
+      <div class="slip-head">
+        <div class="session-status">
+          <div class="big" data-val="status">Waiting for iRacing</div>
+          <div class="sub" data-val="sub">Run trainer.py with pyirsdk installed, then get in the car.</div>
+        </div>
+        <div class="balance">
+          <div class="label">Balance (front − rear)</div>
+          <div class="bal-val" data-val="balance">–</div>
+          <div class="bal-bar"><div class="bal-mid"></div><div class="bal-dot" data-el="bal-dot"></div></div>
+          <div class="bal-ends"><span>Oversteer</span><span>Understeer</span></div>
+        </div>
+      </div>
+      <div class="gauges">
+        <div class="gauge" data-gauge="front">
+          <div class="g-label">Front</div>
+          <div class="g-val" data-val="front">–</div>
+          <div class="g-track"><div class="g-window"></div><div class="g-fill"></div></div>
+          <div class="g-scale"></div>
+        </div>
+        <div class="gauge" data-gauge="rear">
+          <div class="g-label">Rear</div>
+          <div class="g-val" data-val="rear">–</div>
+          <div class="g-track"><div class="g-window"></div><div class="g-fill"></div></div>
+          <div class="g-scale"></div>
+        </div>
+      </div>
+
+      <div class="analysis">
+        <header>
+          <h3>Lap analysis</h3>
+          <label class="file-btn">Load .ibt file<input type="file" accept=".ibt" data-act="ibt" hidden></label>
+          <select data-act="lap" disabled><option>No file loaded</option></select>
+          <button data-act="replay" disabled>Replay lap</button>
+        </header>
+        <p class="hint" data-val="ibt-info">iRacing saves .ibt files in Documents\iRacing\telemetry when you press Alt+L in the car.</p>
+        <figure class="chart">
+          <canvas data-chart="lap"></canvas>
+          <figcaption><span class="key input"></span>Front <span class="key rear"></span>Rear <span class="key band"></span>Target window (front)</figcaption>
+        </figure>
+        <div class="card-stats" data-val="lap-stats"></div>
+      </div>
+    </div>
+  </section>
+  <section class="mode drill" data-panel="trail">
+    <aside class="side">
+      <h3>Target</h3>
+      <div class="presets" data-presets></div>
+      <label>Start pressure <output data-out="startPct"></output><input data-cfg="startPct" type="range" min="10" max="100" step="1"></label>
+      <label>End pressure <output data-out="endPct"></output><input data-cfg="endPct" type="range" min="0" max="50" step="1"></label>
+      <label>Release time <output data-out="releaseTime"></output><input data-cfg="releaseTime" type="range" min="0.3" max="4" step="0.1"></label>
+      <label>Release shape <select data-cfg="curve"><option value="linear">Linear: same rate all the way</option><option value="exponential">Exponential: fast bleed, long taper</option><option value="late">Late: gentle first, quicker at the end</option></select></label>
+      <label>On-target band <output data-out="band"></output><input data-cfg="band" type="range" min="1" max="15" step="1"></label>
+      <h3>Random mode</h3>
+      <label class="check"><input data-cfg="random" type="checkbox"> New random target each attempt</label>
+      <div class="ranges">
+        <label>Start from <input data-range="start.0" type="number" min="10" max="100" step="5"> to <input data-range="start.1" type="number" min="10" max="100" step="5">%</label>
+        <label>Time from <input data-range="time.0" type="number" min="0.3" max="4" step="0.1"> to <input data-range="time.1" type="number" min="0.3" max="4" step="0.1"> s</label>
+      </div>
+      <h3>Sound</h3>
+      <label class="check"><input data-snd="guide" type="checkbox" checked> Beeps while releasing (low: too much, high: too little)</label>
+      <label class="check"><input data-snd="chime" type="checkbox" checked> Score chime after each attempt</label>
+      <label class="check"><input data-snd="missed" type="checkbox" checked> Double beep on a missed stop</label>
+    </aside>
+
+    <div class="stage">
+      <div class="live-row trail-row">
+        <div class="brake-meter" data-meter>
+          <div class="bm-band" data-el="band" hidden></div>
+          <div class="bm-fill" data-el="fill"></div>
+          <div class="bm-mark start" data-el="start"><span></span></div>
+          <div class="bm-mark end" data-el="end"><span></span></div>
+          <div class="bm-target" data-el="target" hidden></div>
+          <div class="bm-val" data-val="brake">0%</div>
+        </div>
+        <div class="session-status">
+          <div class="big" data-val="status">Ready</div>
+          <div class="sub" data-val="sub">Press Start, brake past the start pressure, then release along the blue line.</div>
+          <button class="primary" data-act="start">Start</button>
+        </div>
+        <div class="score-card">
+          <div class="label">Last attempt</div>
+          <div class="score" data-val="score">–</div>
+          <div class="breakdown" data-val="breakdown"></div>
+        </div>
+      </div>
+      <figure class="chart">
+        <canvas data-chart="rep"></canvas>
+        <figcaption><span class="key target"></span>Target <span class="key band"></span>On-target band <span class="key input"></span>Your brake</figcaption>
+      </figure>
+      <div class="history">
+        <div class="stats" data-val="stats"></div>
+        <canvas data-chart="hist"></canvas>
+      </div>
+    </div>
+
+    <div class="scorecard" data-view="card" hidden>
+      <header><h2>Scorecard</h2><button data-act="again">New session</button></header>
+      <div class="card-stats" data-val="card-stats"></div>
+      <figure class="chart">
+        <canvas data-chart="card"></canvas>
+        <figcaption><span class="key target"></span>Target release <span class="key input"></span>Your average release <span data-val="card-note"></span></figcaption>
+      </figure>
+      <h3>Each attempt</h3>
+      <canvas class="rep-bars" data-chart="card-bars"></canvas>
+    </div>
+  </section>
+  <section class="mode drill" data-panel="steer">
+    <aside class="side">
+      <h3>Target</h3>
+      <label>Final angle <output data-out="angle"></output><input data-cfg="angle" type="range" min="15" max="360" step="5"></label>
+      <label>Direction <select data-cfg="direction"><option value="right">Right</option><option value="left">Left</option><option value="random">Random each session</option></select></label>
+      <label>Turn-in time T <output data-out="T"></output><input data-cfg="T" type="range" min="0.2" max="2" step="0.05"></label>
+      <label>Hold <output data-out="hold"></output><input data-cfg="hold" type="range" min="0" max="5" step="0.1"></label>
+      <label>Turn-in curve τ <output data-out="tauIn"></output><input data-cfg="tauIn" type="range" min="0.05" max="1" step="0.05"></label>
+      <p class="hint">Smaller τ: slower start, quicker finish.</p>
+      <label>Unwind τ <output data-out="tauOut"></output><input data-cfg="tauOut" type="range" min="0.1" max="1" step="0.05"></label>
+      <p class="hint">Time to cover 63% of the unwind. About 4τ to reach the centre.</p>
+      <h3>Random mode</h3>
+      <label class="check"><input data-cfg="random" type="checkbox"> New random target each session</label>
+      <div class="ranges">
+        <label>Angle from <input data-range="angle.0" type="number" min="15" max="360" step="5"> to <input data-range="angle.1" type="number" min="15" max="360" step="5">°</label>
+        <label>Turn-in from <input data-range="T.0" type="number" min="0.2" max="2" step="0.05"> to <input data-range="T.1" type="number" min="0.2" max="2" step="0.05"> s</label>
+      </div>
+      <h3>Sound</h3>
+      <label class="check"><input data-snd="click" type="checkbox" checked> Click on a jerk or a correction</label>
+      <label class="check"><input data-snd="chime" type="checkbox" checked> Score chime after each repetition</label>
+    </aside>
+
+    <div class="stage">
+      <div class="live-row">
+        <div class="wheel-pair">
+          <figure class="wheel-fig"><svg class="wheel guide" data-wheel="guide" viewBox="-60 -60 120 120"><circle r="50" class="rim"/><path d="M-50 0 L-14 4 M50 0 L14 4 M0 14 L0 50" class="spoke"/><circle r="14" class="hub"/><rect x="-2.5" y="-57" width="5" height="12" rx="1" class="topmark"/></svg><figcaption>Guide <b data-val="guide">0°</b></figcaption></figure>
+          <figure class="wheel-fig"><svg class="wheel" data-wheel="you" viewBox="-60 -60 120 120"><circle r="50" class="rim"/><path d="M-50 0 L-14 4 M50 0 L14 4 M0 14 L0 50" class="spoke"/><circle r="14" class="hub"/><rect x="-2.5" y="-57" width="5" height="12" rx="1" class="topmark"/></svg><figcaption>You <b data-val="you">0°</b></figcaption></figure>
+        </div>
+        <div class="session-status">
+          <div class="big" data-val="status">Ready</div>
+          <div class="sub" data-val="sub">Press Start, then follow the blue wheel.</div>
+          <button class="primary" data-act="start">Start</button>
+        </div>
+        <div class="score-card">
+          <div class="label">Last repetition</div>
+          <div class="score" data-val="score">–</div>
+          <div class="breakdown" data-val="breakdown"></div>
+        </div>
+      </div>
+      <figure class="chart">
+        <canvas data-chart="rep"></canvas>
+        <figcaption><span class="key target"></span>Guide <span class="key input"></span>You</figcaption>
+      </figure>
+      <div class="history">
+        <div class="stats" data-val="stats"></div>
+        <canvas data-chart="hist"></canvas>
+      </div>
+    </div>
+
+    <div class="scorecard" data-view="card" hidden>
+      <header><h2>Scorecard</h2><button data-act="again">New session</button></header>
+      <div class="card-stats" data-val="card-stats"></div>
+      <figure class="chart">
+        <canvas data-chart="card"></canvas>
+        <figcaption><span class="key target"></span>Expected input <span class="key input"></span>Your average input</figcaption>
+      </figure>
+      <h3>Each repetition</h3>
+      <canvas class="rep-bars" data-chart="card-bars"></canvas>
+    </div>
+  </section>
+
+  <section class="inputs" aria-label="Live inputs">
+    <div class="wheel-box">
+      <svg id="wheel" class="wheel" viewBox="-60 -60 120 120" aria-hidden="true">
+        <circle r="50" class="rim"/>
+        <path d="M-50 0 L-14 4 M50 0 L14 4 M0 14 L0 50" class="spoke"/>
+        <circle r="14" class="hub"/>
+        <rect x="-2.5" y="-57" width="5" height="12" rx="1" class="topmark"/>
+      </svg>
+      <div class="readout"><span id="steer-val">0</span><small>°</small></div>
+    </div>
+    <div class="pedals">
+      <div class="pedal" data-pedal="clutch"><div class="bar"><div class="fill"></div></div><span class="lbl">Clutch</span><span class="val">0</span></div>
+      <div class="pedal" data-pedal="brake"><div class="bar"><div class="fill"></div></div><span class="lbl">Brake</span><span class="val">0</span></div>
+      <div class="pedal" data-pedal="gas"><div class="bar"><div class="fill"></div></div><span class="lbl">Gas</span><span class="val">0</span></div>
+    </div>
+    <p id="input-hint" class="hint"></p>
+  </section>
+</main>
+
+<!-- Setup -->
+<div id="setup" class="overlay" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="setup-title">
+    <header class="sheet-head">
+      <h2 id="setup-title">Setup</h2>
+      <button id="setup-close" class="ghost" aria-label="Close setup">Done</button>
+    </header>
+
+    <section class="block">
+      <h3>Device</h3>
+      <div class="row">
+        <label>Input <select id="source">
+          <option value="gamepad">Wheel and pedals</option>
+          <option value="demo">Demo wheel (no hardware)</option>
+        </select></label>
+        <label class="grow">Controller <select id="device"></select></label>
+      </div>
+      <p class="hint">Not listed? Press a pedal or a wheel button once with this page in front. Browsers only show a controller after it's been touched.</p>
+      <div id="raw-axes" class="raw-axes"></div>
+    </section>
+
+    <section class="block">
+      <h3>Controls</h3>
+      <p class="hint">Pick each axis, or press <b>Detect</b> and move that control for 3 seconds. Then set the pedal end points.</p>
+      <div id="controls" class="controls"></div>
+    </section>
+
+    <section class="block">
+      <h3>Car profiles (slip angles)</h3>
+      <p class="hint">Car data for the slip angle estimate. "Match" is text found in iRacing's car path (for example <code>mx5</code>), used to pick the profile automatically.</p>
+      <div id="profiles" class="profiles"></div>
+      <div class="row"><button id="profile-add">Add a car</button><button id="profile-reset">Reset MX-5 Cup to built-in values</button></div>
+    </section>
+
+    <section class="block">
+      <h3>Settings file</h3>
+      <div class="row">
+        <button id="export">Export settings</button>
+        <label class="file-btn">Import settings<input id="import" type="file" accept="application/json" hidden></label>
+        <span id="io-msg" class="hint"></span>
+      </div>
+    </section>
+  </div>
+</div>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
