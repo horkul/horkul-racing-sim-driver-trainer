@@ -65,9 +65,18 @@ $$('.modes button').forEach((b) => b.addEventListener('click', () => setMode(b.d
 
 function setPill(el, text, cls) { el.textContent = text; el.className = 'pill ' + cls; }
 
+// Sound is on by default. Browsers only let audio start after a click or a
+// key press, so the first one anywhere on the page wakes it up.
+if (store.get('soundOn')) {
+  sound.enable();
+  setPill($('#btn-sound'), 'Sound on', 'on');
+  const wake = () => { if (sound.on) sound.enable(); };
+  document.addEventListener('pointerdown', wake, { once: true, capture: true });
+  document.addEventListener('keydown', wake, { once: true, capture: true });
+}
 $('#btn-sound').addEventListener('click', () => {
   const on = sound.toggle();
-  store.set('sound', on);
+  store.set('soundOn', on);
   setPill($('#btn-sound'), on ? 'Sound on' : 'Sound off', on ? 'on' : 'off');
   if (on) sound.test();
 });

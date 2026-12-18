@@ -137,7 +137,7 @@
     </div>
 
     <div class="scorecard" data-view="card" hidden>
-      <header><h2>Scorecard</h2><button data-act="again">New session</button></header>
+      <header><h2>Scorecard</h2><button class="primary" data-act="again">New session</button></header>
       <div class="card-stats" data-val="card-stats"></div>
       <figure class="chart">
         <canvas data-chart="card"></canvas>
@@ -151,13 +151,15 @@
     <aside class="side">
       <h3>Target</h3>
       <label>Final angle <output data-out="angle"></output><input data-cfg="angle" type="range" min="15" max="360" step="5"></label>
-      <label>Direction <select data-cfg="direction"><option value="right">Right</option><option value="left">Left</option><option value="random">Random each session</option></select></label>
+      <label>Direction <select data-cfg="direction"><option value="right">Right</option><option value="left">Left</option><option value="random">Random each session</option><option value="slalom">Slalom: left, then right</option></select></label>
       <label>Turn-in time T <output data-out="T"></output><input data-cfg="T" type="range" min="0.2" max="2" step="0.05"></label>
       <label>Hold <output data-out="hold"></output><input data-cfg="hold" type="range" min="0" max="5" step="0.1"></label>
       <label>Turn-in curve τ <output data-out="tauIn"></output><input data-cfg="tauIn" type="range" min="0.05" max="1" step="0.05"></label>
       <p class="hint">Smaller τ: slower start, quicker finish.</p>
       <label>Unwind τ <output data-out="tauOut"></output><input data-cfg="tauOut" type="range" min="0.1" max="1" step="0.05"></label>
       <p class="hint">Time to cover 63% of the unwind. About 4τ to reach the centre.</p>
+      <label>Pause between repetitions <output data-out="pause"></output><input data-cfg="pause" type="range" min="0" max="10" step="0.5"></label>
+      <p class="hint">At 0 the next repetition starts as soon as the unwind ends. The first one always gets a 3 s countdown.</p>
       <h3>Random mode</h3>
       <label class="check"><input data-cfg="random" type="checkbox"> New random target each session</label>
       <div class="ranges">
@@ -167,6 +169,8 @@
       <h3>Sound</h3>
       <label class="check"><input data-snd="click" type="checkbox" checked> Click on a jerk or a correction</label>
       <label class="check"><input data-snd="chime" type="checkbox" checked> Score chime after each repetition</label>
+      <label class="check"><input data-snd="tone" type="checkbox" checked> Flute tone that follows the guide wheel</label>
+      <label>Tone volume <output data-out="toneVolume"></output><input data-vol="toneVolume" type="range" min="0" max="1" step="0.05"></label>
     </aside>
 
     <div class="stage">
@@ -197,7 +201,7 @@
     </div>
 
     <div class="scorecard" data-view="card" hidden>
-      <header><h2>Scorecard</h2><button data-act="again">New session</button></header>
+      <header><h2>Scorecard</h2><button class="primary" data-act="again">New session</button></header>
       <div class="card-stats" data-val="card-stats"></div>
       <figure class="chart">
         <canvas data-chart="card"></canvas>

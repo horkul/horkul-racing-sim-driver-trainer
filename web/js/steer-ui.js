@@ -1,15 +1,19 @@
 // Steering drill screen: settings, guide wheel, live chart, scorecard.
-import { SteeringSession, STEER_DEFAULTS } from './steer.js';
+import { SteeringSession, STEER_DEFAULTS, sessionTarget } from './steer.js';
 import { steerTarget, steerTimeline } from './curves.js';
 import { lineChart, scoreBars, COLORS } from './charts.js';
 
 const FORMAT = {
   angle: (v) => `${v}°`, T: (v) => `${(+v).toFixed(2)} s`, hold: (v) => `${(+v).toFixed(1)} s`,
   tauIn: (v) => `${(+v).toFixed(2)} s`, tauOut: (v) => `${(+v).toFixed(2)} s`,
+  pause: (v) => (+v === 0 ? 'none' : `${(+v).toFixed(1)} s`),
 };
 const scoreClass = (s) => (s >= 85 ? 'good' : s >= 60 ? 'ok' : 'bad');
 const deg = (v) => `${Math.round(v)}°`;
 const rows = (pairs) => pairs.map(([k, v]) => `<span>${k}</span><b>${v}</b>`).join('');
+const targetText = (tg) => (tg.slalom
+  ? `slalom ${deg(Math.abs(tg.angle))} ${tg.angle < 0 ? 'left then right' : 'right then left'}`
+  : `${deg(Math.abs(tg.angle))} ${tg.angle < 0 ? 'left' : 'right'}`);
 const lagText = (lag) => (Math.abs(lag) < 0.03 ? 'on time' : `${Math.round(Math.abs(lag) * 1000)} ms ${lag > 0 ? 'late' : 'early'}`);
 
 export function initSteer(app) {
@@ -18,7 +22,9 @@ export function initSteer(app) {
   const store = app.store;
   const settings = store.get('settings');
   const cfg = { ...STEER_DEFAULTS, ...(settings.steer || {}), ranges: { ...STEER_DEFAULTS.ranges, ...((settings.steer || {}).ranges || {}) } };
-  const snd = { click: true, chime: true, ...(cfg.sound || {}) };
+  // Settings saved before Dec 18 carry the old 3 s pause; the default is now 0.
+  if (!(cfg.defaultsVersion >= 2)) { cfg.pause = 0; cfg.defaultsVersion = 2; }
+  const snd = { click: true, chime: true, tone: true, toneVolume: 0.5, ...(cfg.sound || {}) };
   const save = () => { settings.steer = { ...cfg, sound: snd }; store.set('settings', settings); };
 
   let session = null;
@@ -49,9 +55,26 @@ export function initSteer(app) {
   });
   root.querySelectorAll('[data-snd]').forEach((el) => {
     el.checked = snd[el.dataset.snd];
-    el.addEventListener('change', () => { snd[el.dataset.snd] = el.checked; save(); });
+    el.addEventListener('change', () => {
+      snd[el.dataset.snd] = el.checked; save();
+      if (el.dataset.snd === 'tone' && session) { if (el.checked) startTone(); else app.sound.stopFlute(); }
+    });
   });
-  const lockSettings = (on) => root.querySelectorAll('.side input, .side select').forEach((el) => { if (!el.dataset.snd) el.disabled = on; });
+  root.querySelectorAll('[data-vol]').forEach((el) => {
+    const k = el.dataset.vol;
+    const out = root.querySelector(`[data-out="${k}"]`);
+    const show = () => { if (out) out.textContent = `${Math.round(snd[k] * 100)}%`; };
+    el.value = snd[k]; show();
+    el.addEventListener('input', () => {
+      snd[k] = Number(el.value); show(); save();
+      if (app.sound.flute) app.sound.flute.setVolume(snd[k]);
+    });
+  });
+  const startTone = () => { if (snd.tone) app.sound.startFlute(snd.toneVolume); };
+  const lockSettings = (on) => root.querySelectorAll('.side input, .side select').forEach((el) => { if (!el.dataset.snd && !el.dataset.vol) el.disabled = on; });
+  // Session view: the wheels take over the screen while a session runs.
+  const sessionView = (on) => { root.classList.toggle('session', on); document.body.classList.toggle('in-session', on); requestAnimationFrame(() => drawRepChart()); };
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && session) stop(); });
 
   // ---- start / stop ----
   const btn = $('[data-act="start"]');
@@ -64,14 +87,18 @@ export function initSteer(app) {
     lastRep = null;
     btn.textContent = 'Stop'; btn.classList.add('stop');
     lockSettings(true);
+    sessionView(true);
+    startTone();
     setText('status', 'Get ready');
     const tg = session.target;
-    setText('sub', `${deg(Math.abs(tg.angle))} ${tg.angle < 0 ? 'left' : 'right'}, turn-in ${tg.T.toFixed(2)} s`);
+    setText('sub', `${targetText(tg)}, turn-in ${tg.T.toFixed(2)} s`);
   }
 
   function stop() {
     const card = session.stop();
     session = null;
+    app.sound.stopFlute();
+    sessionView(false);
     btn.textContent = 'Start'; btn.classList.remove('stop');
     lockSettings(false);
     setText('status', 'Ready');
@@ -91,6 +118,8 @@ export function initSteer(app) {
     you = s.connected ? s.steerDeg : 0;
     if (!session) return;
     live = session.update(s.t, you);
+    if (snd.tone && app.sound.on && !app.sound.flute) startTone(); // sound switched on mid-session
+    if (app.sound.flute) app.sound.flute.setAngle(session.state === 'rep' ? live.guide : 0);
     for (const e of live.events) {
       if (e.type === 'beep') app.sound.countdownBeep(e.last);
       else if ((e.type === 'jerk' || e.type === 'correction') && snd.click) app.sound.click();
@@ -112,11 +141,10 @@ export function initSteer(app) {
 
   function showCard(c) {
     $('[data-view="card"]').hidden = false;
-    const dir = c.target.angle < 0 ? 'left' : 'right';
     $('[data-val="card-stats"]').innerHTML = [
       ['Repetitions', c.reps], ['Average', c.avg], ['Best', c.best], ['Shape', c.shape],
       ['Timing', `${c.timing}`], ['You were', lagText(c.lag)], ['Jerks', c.jerks], ['Corrections', c.corrections],
-      ['Target', `${deg(Math.abs(c.target.angle))} ${dir}`],
+      ['Target', targetText(c.target)],
     ].map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join('');
     requestAnimationFrame(() => {
       const pts = (arr) => arr.map((v, i) => [(i * c.duration) / (arr.length - 1), v]);
@@ -143,14 +171,15 @@ export function initSteer(app) {
 
   // Chart of the current (or next) repetition: guide curve plus your trace.
   function drawRepChart() {
-    const target = session ? session.target : { ...cfg, angle: cfg.direction === 'left' ? -cfg.angle : cfg.angle };
+    const target = session ? session.target : sessionTarget({ ...cfg, random: false, direction: cfg.direction === 'random' ? 'right' : cfg.direction });
     const tl = steerTimeline(target);
     const dur = tl.end + 0.25;
     const guide = [];
     for (let t = 0; t <= dur; t += 1 / 60) guide.push([t, steerTarget(t, target).angle]);
     const trace = session && session.state === 'rep' ? session.trace : lastRep ? lastRep.trace : [];
-    const lo = Math.min(0, target.angle, ...trace.map(([, a]) => a)) - 5;
-    const hi = Math.max(0, target.angle, ...trace.map(([, a]) => a)) + 5;
+    const ends = target.slalom ? [target.angle, -target.angle] : [target.angle];
+    const lo = Math.min(0, ...ends, ...trace.map(([, a]) => a)) - 5;
+    const hi = Math.max(0, ...ends, ...trace.map(([, a]) => a)) + 5;
     lineChart($('[data-chart="rep"]'), {
       xMax: dur, yMin: lo, yMax: hi, yUnit: '°',
       series: [

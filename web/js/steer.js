@@ -8,12 +8,12 @@ const mean = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0)
 
 export const STEER_DEFAULTS = {
   angle: 90,        // final angle, degrees of wheel (always positive here)
-  direction: 'right', // 'right' | 'left' | 'random'
+  direction: 'right', // 'right' | 'left' | 'random' | 'slalom' (left, then right)
   T: 0.6,           // turn-in time, s
   hold: 1.0,        // hold at the final angle, s (0..5)
   tauIn: 0.25,      // turn-in curve: smaller = slower start, quicker finish
   tauOut: 0.3,      // unwind time constant: time to cover 63% of the unwind
-  pause: 3,         // pause between repetitions, s (countdown runs in it)
+  pause: 0,         // pause between repetitions, s (0..10; countdown runs in it)
   random: false,    // draw a target once per session within the ranges below
   ranges: { angle: [45, 180], T: [0.4, 1.2] },
 };
@@ -23,8 +23,10 @@ export function sessionTarget(cfg, rng = Math.random) {
   const pick = ([lo, hi]) => lo + (hi - lo) * rng();
   const angle = cfg.random ? Math.round(pick(cfg.ranges.angle) / 5) * 5 : cfg.angle;
   const T = cfg.random ? Math.round(pick(cfg.ranges.T) * 20) / 20 : cfg.T;
-  const dir = cfg.direction === 'random' || cfg.random ? (rng() < 0.5 ? -1 : 1) : cfg.direction === 'left' ? -1 : 1;
-  return { angle: dir * angle, T, hold: cfg.hold, tauIn: cfg.tauIn, tauOut: cfg.tauOut };
+  const slalom = cfg.direction === 'slalom';
+  // A slalom starts to the left (-angle, then +angle) unless random mode picks the side.
+  const dir = cfg.direction === 'random' || cfg.random ? (rng() < 0.5 ? -1 : 1) : cfg.direction === 'left' || slalom ? -1 : 1;
+  return { angle: dir * angle, T, hold: cfg.hold, tauIn: cfg.tauIn, tauOut: cfg.tauOut, slalom };
 }
 
 // ---------------------------------------------------------------------------
@@ -116,18 +118,23 @@ export function bestLag(trace, p, duration, maxLag = 0.5, step = 1 / 60) {
 
 export function corrections(trace, p) {
   const A = Math.abs(p.angle);
-  const dir = Math.sign(p.angle) || 1;
   const tol = Math.max(3, 0.05 * A);
-  const tl = steerTimeline(p);
+  const { moves } = steerTimeline(p);
   let n = 0;
-  // Overshoot past the final angle, then wound back to it.
-  const along = trace.map(([t, a]) => [t, a * dir]);
-  const peak = Math.max(...along.map(([, a]) => a));
-  const afterPeak = along.slice(along.findIndex(([, a]) => a === peak));
-  if (peak > A + tol && afterPeak.some(([t, a]) => t < tl.holdEnd + 0.3 && a < peak - tol)) n++;
-  // Overshoot past the centre at the end of the unwind.
-  const tail = along.filter(([t]) => t >= tl.holdEnd);
-  if (tail.length && Math.min(...tail.map(([, a]) => a)) < -tol) n++;
+  // Overshoot past each turn-in's final angle, then wound back to it.
+  moves.forEach((m, i) => {
+    if (m.phase !== 'turn-in') return;
+    const hold = moves[i + 1];
+    const win = trace.filter(([t]) => t >= m.start && t < hold.end + 0.3).map(([t, a]) => [t, a * m.side]);
+    if (!win.length) return;
+    const peak = Math.max(...win.map(([, a]) => a));
+    const afterPeak = win.slice(win.findIndex(([, a]) => a === peak));
+    if (peak > A + tol && afterPeak.some(([, a]) => a < peak - tol)) n++;
+  });
+  // Overshoot past the centre at the end of the last unwind.
+  const last = moves[moves.length - 1];
+  const tail = trace.filter(([t]) => t >= last.start).map(([, a]) => a * last.side);
+  if (tail.length && Math.min(...tail) < -tol) n++;
   return n;
 }
 
@@ -177,16 +184,17 @@ export class SteeringSession {
   update(t, angle) {
     const out = { state: this.state, guide: 0, phase: null, countdown: null, events: [] };
     if (this.state === 'pause') {
-      const left = this.cfg.pause - (t - this.pauseStart);
+      const len = this.pauseLength();
+      const left = len - (t - this.pauseStart);
       out.countdown = Math.max(0, Math.ceil(left));
-      // Beep at 3, 2, 1 and a higher one at go.
-      if (left <= 3 && out.countdown !== this.lastBeep) {
+      // Beep at 3, 2, 1 and a higher one at go (no beeps with no pause).
+      if (len > 0 && left <= 3 && out.countdown !== this.lastBeep) {
         this.lastBeep = out.countdown;
         out.events.push({ type: 'beep', last: out.countdown === 0 });
       }
       if (left <= 0) {
         this.state = 'rep';
-        this.repStart = this.pauseStart + this.cfg.pause;
+        this.repStart = this.pauseStart + len;
         this.trace = [];
         this.jerk.reset();
         out.events.push({ type: 'rep-start', index: this.reps.length + 1 });
@@ -198,7 +206,7 @@ export class SteeringSession {
       out.guide = tg.angle;
       out.phase = tg.phase;
       this.trace.push([rt, angle]);
-      if (this.jerk.update(rt, angle, tg.phase, Math.sign(this.target.angle) || 1)) out.events.push({ type: 'jerk' });
+      if (this.jerk.update(rt, angle, tg.phase, tg.side)) out.events.push({ type: 'jerk' });
       if (rt >= this.timeline.end + 0.25) {
         const result = { ...scoreRep(this.trace, this.target, this.jerk.count), trace: this.trace };
         this.reps.push(result);
@@ -211,6 +219,13 @@ export class SteeringSession {
     }
     out.state = this.state;
     return out;
+  }
+
+  // The first repetition always gets at least a 3 s countdown to get ready;
+  // later ones use the pause setting, which may be 0.
+  pauseLength() {
+    const p = Math.min(10, Math.max(0, Number(this.cfg.pause) || 0));
+    return this.reps.length === 0 ? Math.max(3, p) : p;
   }
 
   stop() {

@@ -24,22 +24,59 @@ export function unwind(t, A, tau) {
 // The unwind is counted as done at 98% of the way back: tau * ln(50).
 export const unwindDuration = (tau) => tau * Math.log(50);
 
+// The unwind into the centre in a slalom, scaled to land exactly on 0 at
+// tau * ln(50), so the next turn-in starts from the centre with no jump.
+export function swing(t, A, tau) {
+  const D = unwindDuration(tau);
+  if (t <= 0) return A;
+  if (t >= D) return 0;
+  return (A * (Math.exp(-t / tau) - 0.02)) / 0.98;
+}
+
 // Steering repetition parameters, with angle signed (+ right, - left).
-//   { angle, T, hold, tauIn, tauOut }
+//   { angle, T, hold, tauIn, tauOut, slalom }
+// A plain repetition is turn-in, hold, unwind. A slalom does it twice, to
+// angle and then to -angle, with a swing through the centre in between:
+// turn-in, hold, swing to centre, turn-in the other way, hold, unwind.
+// Every move is progressive: turn-ins start slow and finish quickest,
+// unwinds leave quickest and ease into the centre.
+// Returns moves: [{ phase, start, end, from, to, side }], side = which way
+// the wheel is turned during that move (+1 right, -1 left).
 export function steerTimeline(p) {
-  const tIn = p.T;
-  const tHold = tIn + p.hold;
-  const tEnd = tHold + unwindDuration(p.tauOut);
-  return { turnInEnd: tIn, holdEnd: tHold, end: tEnd };
+  const A = p.angle;
+  const side = Math.sign(A) || 1;
+  const moves = [];
+  let t = 0;
+  const add = (phase, len, from, to, sd) => { moves.push({ phase, start: t, end: t + len, from, to, side: sd }); t += len; };
+  add('turn-in', p.T, 0, A, side);
+  add('hold', p.hold, A, A, side);
+  if (p.slalom) {
+    add('unwind', unwindDuration(p.tauOut), A, 0, side);
+    add('turn-in', p.T, 0, -A, -side);
+    add('hold', p.hold, -A, -A, -side);
+    add('unwind', unwindDuration(p.tauOut), -A, 0, -side);
+  } else {
+    add('unwind', unwindDuration(p.tauOut), A, 0, side);
+  }
+  const lastHold = moves.filter((m) => m.phase === 'hold').pop();
+  return { turnInEnd: moves[0].end, holdEnd: lastHold.end, end: t, moves };
 }
 
 export function steerTarget(t, p) {
-  const tl = steerTimeline(p);
-  if (t < 0) return { angle: 0, phase: 'before' };
-  if (t < tl.turnInEnd) return { angle: turnIn(t, p.angle, p.T, p.tauIn), phase: 'turn-in' };
-  if (t < tl.holdEnd) return { angle: p.angle, phase: 'hold' };
-  if (t < tl.end) return { angle: unwind(t - tl.holdEnd, p.angle, p.tauOut), phase: 'unwind' };
-  return { angle: 0, phase: 'done' };
+  if (t < 0) return { angle: 0, phase: 'before', side: Math.sign(p.angle) || 1 };
+  const { moves } = steerTimeline(p);
+  const last = moves.length - 1;
+  for (let i = 0; i <= last; i++) {
+    const m = moves[i];
+    if (t >= m.end) continue;
+    const u = t - m.start;
+    let angle;
+    if (m.phase === 'turn-in') angle = turnIn(u, m.to, p.T, p.tauIn);
+    else if (m.phase === 'hold') angle = m.to;
+    else angle = i === last ? unwind(u, m.from, p.tauOut) : swing(u, m.from, p.tauOut);
+    return { angle, phase: m.phase, side: m.side, move: i };
+  }
+  return { angle: 0, phase: 'done', side: moves[last].side };
 }
 
 // ---------------------------------------------------------------------------

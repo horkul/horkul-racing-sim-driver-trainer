@@ -138,7 +138,7 @@ test('random mode draws one target within the ranges', () => {
 });
 
 test('session: countdown beeps, repeats with a 3 s pause, scorecard averages reps', () => {
-  const s = new SteeringSession({ ...P });
+  const s = new SteeringSession({ ...P, pause: 3 });
   s.start(0);
   const events = [];
   const tl = steerTimeline(s.target);
@@ -161,4 +161,88 @@ test('session: countdown beeps, repeats with a 3 s pause, scorecard averages rep
   assert.equal(card.expected.length, card.average.length);
   const maxGap = Math.max(...card.expected.map((e, i) => Math.abs(e - card.average[i])));
   assert.ok(maxGap < 8, `max gap ${maxGap}`);
+});
+
+test('session: pause 0 runs repetitions back to back after a 3 s first countdown', () => {
+  const s = new SteeringSession({ ...P, pause: 0 });
+  s.start(0);
+  const tl = steerTimeline(s.target);
+  const rep = tl.end + 0.25;
+  const events = [];
+  const starts = [];
+  for (let i = 0; i <= (3 + 3 * rep + 0.1) * HZ; i++) {
+    const t = i / HZ;
+    const angle = s.state === 'rep' ? steerTarget(t - s.repStart, s.target).angle : 0;
+    for (const e of s.update(t, angle).events) {
+      events.push(e);
+      if (e.type === 'rep-start') starts.push(s.repStart);
+    }
+  }
+  assert.equal(events.filter((e) => e.type === 'beep').length, 4, 'only the first countdown beeps');
+  assert.equal(events.filter((e) => e.type === 'rep-done').length, 3);
+  assert.ok(Math.abs(starts[0] - 3) < 1e-9);
+  for (let k = 1; k < starts.length; k++) assert.ok(starts[k] - starts[k - 1] - rep < 2 / HZ, `gap ${starts[k] - starts[k - 1] - rep}`);
+  assert.ok(s.stop().avg >= 90);
+});
+
+test('session: a 5 s pause is used between repetitions', () => {
+  const s = new SteeringSession({ ...P, pause: 5 });
+  assert.equal(s.pauseLength(), 5);
+  s.reps.push({});
+  assert.equal(s.pauseLength(), 5);
+  const z = new SteeringSession({ ...P, pause: 1 });
+  assert.equal(z.pauseLength(), 3, 'first countdown is at least 3 s');
+  z.reps.push({});
+  assert.equal(z.pauseLength(), 1);
+});
+
+// ---- slalom ----
+const S = { angle: -90, T: 0.6, hold: 0.5, tauIn: 0.25, tauOut: 0.3, slalom: true };
+const slalomTrace = (fn) => trace(fn, S);
+
+test('slalom: left to -90, swing through centre, right to +90, unwind, all progressive', () => {
+  const tl = steerTimeline(S);
+  assert.deepEqual(tl.moves.map((m) => m.phase), ['turn-in', 'hold', 'unwind', 'turn-in', 'hold', 'unwind']);
+  assert.deepEqual(tl.moves.map((m) => m.to), [-90, -90, 0, 90, 90, 0]);
+  const swingEnd = tl.moves[2].end;
+  assert.ok(Math.abs(steerTarget(swingEnd - 1e-6, S).angle) < 0.01, 'swing lands on the centre');
+  // Turn-in to the right speeds up; the swing slows into the centre.
+  const sp = (t) => (steerTarget(t + 0.01, S).angle - steerTarget(t, S).angle) / 0.01;
+  const ti2 = tl.moves[3];
+  assert.ok(sp(ti2.start + 0.05) < sp(ti2.end - 0.05));
+  assert.ok(Math.abs(sp(tl.moves[2].start + 0.02)) > Math.abs(sp(tl.moves[2].end - 0.05)));
+});
+
+test('slalom: following the guide scores high with no jerks or corrections', () => {
+  const tr = slalomTrace((t) => steerTarget(t, S).angle);
+  const d = new JerkDetector();
+  for (const [t, a] of tr) { const g = steerTarget(t, S); d.update(t, a, g.phase, g.side); }
+  const r = scoreRep(tr, S, d.count);
+  assert.equal(d.count, 0);
+  assert.equal(r.corrections, 0, 'crossing the centre mid-slalom is not a correction');
+  assert.ok(r.score >= 95, `score ${r.score}`);
+});
+
+test('slalom: overshooting the second turn-in counts a correction', () => {
+  const tl = steerTimeline(S);
+  const m = tl.moves[3];
+  const tr = slalomTrace((t) => {
+    const g = steerTarget(t, S).angle;
+    const u = t - m.end;
+    return u > 0 && u < 0.4 ? g + 20 * Math.sin((u / 0.4) * Math.PI) : g;
+  });
+  assert.equal(scoreRep(tr, S, 0).corrections, 1);
+});
+
+test('slalom: random mode keeps the slalom and picks the first side', () => {
+  const t = sessionTarget({ ...STEER_DEFAULTS, direction: 'slalom' });
+  assert.equal(t.slalom, true);
+  assert.equal(t.angle, -90, 'starts left');
+  const r = sessionTarget({ ...STEER_DEFAULTS, direction: 'slalom', random: true }, () => 0.9);
+  assert.equal(r.slalom, true);
+  assert.equal(r.angle > 0, true);
+});
+
+test('defaults: no pause between repetitions', () => {
+  assert.equal(STEER_DEFAULTS.pause, 0);
 });

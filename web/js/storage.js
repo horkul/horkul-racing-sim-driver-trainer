@@ -11,7 +11,8 @@ export function defaults() {
   return {
     version: 1,
     mode: 'steer',
-    sound: false,
+    sound: false,            // old key, no longer read
+    soundOn: true,           // sound is on unless the user turns it off
     device: null,            // gamepad id the user picked
     source: 'gamepad',       // 'gamepad' | 'demo'
     mappings: {},            // gamepad id -> mapping
