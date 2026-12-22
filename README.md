@@ -30,3 +30,7 @@ opened as a file: browsers only report game controllers to secure pages.
 ## Development
 
 Tests need Node.js 18+: `npm test` (or `node --test tests/*.test.mjs`).
+
+## License
+
+MIT, see [LICENSE](LICENSE).
