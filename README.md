@@ -4,6 +4,22 @@ Drills and slip angle alerts for iRacing, running locally in your browser.
 
 Unofficial project, not affiliated with or endorsed by iRacing.
 
+## What it looks like
+
+These clips show the real app running on simulated wheel, pedal and telemetry input.
+
+**Steering drill:** follow the blue guide wheel and get a score for each repetition.
+
+![Steering drill: a blue guide wheel and an orange wheel turn left then right, with both traces drawn on a chart below](docs/steering-drill.gif)
+
+**Trail braking drill:** brake past the start pressure, then release along the blue line.
+
+![Trail braking drill: three brake releases drawn against the target line, scoring higher each time, then the scorecard](docs/trail-braking-drill.gif)
+
+**Slip angles:** see front and rear slip angles against your target window. This one replays a made-up lap.
+
+![Slip angles screen: front and rear gauges move in and out of the target window while a lap replays](docs/slip-angles.gif)
+
 ## Start it
 
 1. Install Python 3.8 or newer (python.org), ticking "Add python.exe to PATH".
