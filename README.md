@@ -6,8 +6,6 @@ Unofficial project, not affiliated with or endorsed by iRacing.
 
 ## What it looks like
 
-These clips show the real app running on simulated wheel, pedal and telemetry input.
-
 **Steering drill:** follow the blue guide wheel and get a score for each repetition.
 
 ![Steering drill: a blue guide wheel and an orange wheel turn left then right, with both traces drawn on a chart below](docs/steering-drill.gif)
@@ -16,7 +14,7 @@ These clips show the real app running on simulated wheel, pedal and telemetry in
 
 ![Trail braking drill: three brake releases drawn against the target line, scoring higher each time, then the scorecard](docs/trail-braking-drill.gif)
 
-**Slip angles:** see front and rear slip angles against your target window. This one replays a made-up lap.
+**Slip angles:** see front and rear slip angles against your target window.
 
 ![Slip angles screen: front and rear gauges move in and out of the target window while a lap replays](docs/slip-angles.gif)
 
