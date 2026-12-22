@@ -65,18 +65,26 @@ test('smoothing: 0.1 s time constant', () => {
   near(o.front, 10 * (1 - Math.exp(-1)), 0.05);
 });
 
-test('alerts per axle, only in the window, rate limited', () => {
-  const tr = new SlipTracker(P, { alertRear: false });
-  let fronts = 0, rears = 0;
+test('alerts hold on every sample while in the window, per axle', () => {
+  const both = new SlipTracker(P), frontOnly = new SlipTracker(P, { alertRear: false });
   for (let i = 0; i < 60; i++) {
-    const o = tr.update({ ...stateFor(7, 7), t: i / 60 });
-    fronts += o.alerts.filter((x) => x === 'front').length;
-    rears += o.alerts.filter((x) => x === 'rear').length;
+    assert.deepEqual(both.update({ ...stateFor(7, 7), t: i / 60 }).alerts, ['front', 'rear']);
+    assert.deepEqual(frontOnly.update({ ...stateFor(7, 7), t: i / 60 }).alerts, ['front']);
   }
-  assert.equal(fronts, 4); // 1 s at one per 0.25 s
-  assert.equal(rears, 0);
   const out = new SlipTracker(P).update({ ...stateFor(12, 2), t: 0 });
   assert.deepEqual(out.alerts, []);
+});
+
+test('alerts end 0.2 s after leaving the window, and at once when too slow', () => {
+  const tr = new SlipTracker(P, { smoothing: 1e-6 });
+  tr.update({ ...stateFor(7, 0), t: 100 });
+  assert.deepEqual(tr.update({ ...stateFor(12, 0), t: 100.15 }).alerts, ['front']);
+  assert.deepEqual(tr.update({ ...stateFor(12, 0), t: 100.25 }).alerts, []);
+  tr.update({ ...stateFor(7, 0), t: 100.3 });
+  assert.deepEqual(tr.update({ ...stateFor(7, 0, { V: 5 }), t: 100.32 }).alerts, []);
+  assert.deepEqual(tr.update({ ...stateFor(12, 0), t: 100.34 }).alerts, []);
+  tr.update({ ...stateFor(7, 0), t: 100.4 });
+  assert.deepEqual(tr.update({ ...stateFor(12, 0), t: 1 }).alerts, [], 'session clock restarted');
 });
 
 test('profiles: MX-5 matches the iRacing car path', () => {

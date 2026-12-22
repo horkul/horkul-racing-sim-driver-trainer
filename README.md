@@ -1,6 +1,8 @@
-# iRacing Driver Trainer
+# Horkul Racing Sim Driver Trainer
 
 Drills and slip angle alerts for iRacing, running locally in your browser.
+
+Unofficial project, not affiliated with or endorsed by iRacing.
 
 ## Start it
 
@@ -13,7 +15,7 @@ Drills and slip angle alerts for iRacing, running locally in your browser.
    then press **Set released** and **Set fully pressed** for each pedal.
    For steering, enter the wheel rotation set in Moza Pit House
    (for example 900) and press **Set centre** with the wheel straight.
-5. Click **Sound off** to turn sound on.
+5. Click **Sound off** to turn sound on. The − and + buttons beside it change the volume of every sound.
 
 The page has to come from `trainer.py` (http://localhost:8765), not be
 opened as a file: browsers only report game controllers to secure pages.
@@ -23,7 +25,7 @@ opened as a file: browsers only report game controllers to secure pages.
 - Step 1, shell and inputs: done.
 - Step 2, steering drill: done. Pick Steering, set the target, press Start and follow the blue wheel. During a session the wheels fill the screen and a flute tone follows the guide wheel (sound is on by default and starts on your first click). Pick Slalom as the direction to go left, then right, through the centre. The pause between repetitions is 0 by default and can go up to 10 s. Press Stop (or Esc) for the scorecard.
 - Step 3, trail braking drill: done. Pick Trail braking, choose a preset or set the target, press Start. Brake past the start pressure, then release along the blue line: low beeps mean release faster, high beeps mean hold it longer. Press Stop for the scorecard.
-- Step 4, slip angle mode: done, waiting on a sign check against a real MX-5 lap. It needs `pip install pyirsdk` once. Run `run.bat`, open Slip angles and get in the car. To look at a lap, press Alt+L in the car to record, then load the .ibt file from Documents\iRacing\telemetry with "Load .ibt file". To try the page without iRacing: `python trainer.py --fake-iracing`.
+- Step 4, slip angle mode: done, waiting on a sign check against a real MX-5 lap. It needs `pip install pyirsdk` once. Run `run.bat`, open Slip angles and get in the car. A soft flute note holds while an axle is in its target window: a low one for the front, a higher one for the rear. Press "Test alert sounds" to hear them without iRacing. To look at a lap, press Alt+L in the car to record, then load the .ibt file from Documents\iRacing\telemetry with "Load .ibt file". To try the page without iRacing: `python trainer.py --fake-iracing`.
 
 ## Development
 

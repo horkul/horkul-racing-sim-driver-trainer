@@ -14,6 +14,7 @@ const rows = (pairs) => pairs.map(([k, v]) => `<span>${k}</span><b>${v}</b>`).jo
 const targetText = (tg) => (tg.slalom
   ? `slalom ${deg(Math.abs(tg.angle))} ${tg.angle < 0 ? 'left then right' : 'right then left'}`
   : `${deg(Math.abs(tg.angle))} ${tg.angle < 0 ? 'left' : 'right'}`);
+const paceText = (p) => (p == null ? '–' : p < 0.8 ? 'quicker' : p > 1.25 ? 'slower' : 'on pace');
 const lagText = (lag) => (Math.abs(lag) < 0.03 ? 'on time' : `${Math.round(Math.abs(lag) * 1000)} ms ${lag > 0 ? 'late' : 'early'}`);
 
 export function initSteer(app) {
@@ -105,7 +106,7 @@ export function initSteer(app) {
     setText('sub', 'Press Start, then follow the blue wheel.');
     if (card.reps > 0) {
       store.addHistory('steer', {
-        reps: card.reps, avg: card.avg, best: card.best, shape: card.shape, timing: card.timing,
+        reps: card.reps, avg: card.avg, best: card.best, shape: card.shape, size: card.size,
         lag: card.lag, jerks: card.jerks, corrections: card.corrections, target: card.target, score: card.avg,
       });
       showCard(card);
@@ -134,16 +135,20 @@ export function initSteer(app) {
     const el = $('[data-val="score"]');
     el.textContent = r.score; el.className = 'score ' + scoreClass(r.score);
     $('[data-val="breakdown"]').innerHTML = rows([
-      ['Repetition', i], ['Shape', r.shapeScore], ['Timing', `${r.timingScore} (${lagText(r.lag)})`],
-      ['Off the guide', `${r.offDeg.toFixed(1)}°`], ['Jerks', r.jerks], ['Corrections', r.corrections],
+      ['Repetition', i], ['Exponential shape', r.shapeScore],
+      ['Moves', r.moves.map((m) => `${m.phase === 'turn-in' ? 'in' : 'out'} ${m.score}`).join(', ')],
+      ['Jerks', r.jerks], ['Corrections', r.corrections],
+      ['Size (not scored)', `${deg(r.sizeDeg)} of ${deg(r.targetDeg)}`],
+      ['Timing (not scored)', lagText(r.lag)], ['Pace (not scored)', paceText(r.pace)],
     ]);
   }
 
   function showCard(c) {
     $('[data-view="card"]').hidden = false;
     $('[data-val="card-stats"]').innerHTML = [
-      ['Repetitions', c.reps], ['Average', c.avg], ['Best', c.best], ['Shape', c.shape],
-      ['Timing', `${c.timing}`], ['You were', lagText(c.lag)], ['Jerks', c.jerks], ['Corrections', c.corrections],
+      ['Repetitions', c.reps], ['Average', c.avg], ['Best', c.best], ['Exponential shape', c.shape],
+      ['Jerks', c.jerks], ['Corrections', c.corrections],
+      ['Your angle', `${deg(c.size)} of ${deg(Math.abs(c.target.angle))}`], ['You were', lagText(c.lag)],
       ['Target', targetText(c.target)],
     ].map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join('');
     requestAnimationFrame(() => {
@@ -194,8 +199,9 @@ export function initSteer(app) {
   function frame() {
     if (root.classList.contains('active')) {
       const guide = session && live && session.state === 'rep' ? live.guide : 0;
-      root.querySelector('[data-wheel="guide"]').style.transform = `rotate(${guide}deg)`;
-      root.querySelector('[data-wheel="you"]').style.transform = `rotate(${you}deg)`;
+      // Rotate inside the SVG so the turning wheel never grows scroll bars.
+      root.querySelector('[data-wheel="guide"] .rot').setAttribute('transform', `rotate(${guide})`);
+      root.querySelector('[data-wheel="you"] .rot').setAttribute('transform', `rotate(${you})`);
       setText('guide', deg(guide));
       setText('you', deg(you));
       if (session && live) {

@@ -116,41 +116,160 @@ export function bestLag(trace, p, duration, maxLag = 0.5, step = 1 / 60) {
   return best;
 }
 
-export function corrections(trace, p) {
+// ---------------------------------------------------------------------------
+// Exponential shape. Each move is cut out of the trace and scaled to its own
+// size and duration (5% to 95% of the way), then compared with the ideal
+// scaled curve. Size and timing don't matter here; only the curve does.
+// ---------------------------------------------------------------------------
+const N_SHAPE = 41;        // points compared per move
+const SHAPE_ZERO = 0.15;   // RMS gap (share of the move) that scores 0
+const K_RANGE = [0.5, 2];  // turn-in bend allowed, as a multiple of T/tau
+
+// Ideal scaled turn-in with bend k: f(x) = (e^(kx) - 1) / (e^k - 1).
+export function idealTurnIn(k) {
+  const f = (x) => Math.expm1(k * x) / Math.expm1(k);
+  const inv = (y) => Math.log1p(y * Math.expm1(k)) / k;
+  const x5 = inv(0.05), x95 = inv(0.95);
+  return Array.from({ length: N_SHAPE }, (_, i) => (f(x5 + (i / (N_SHAPE - 1)) * (x95 - x5)) - 0.05) / 0.9);
+}
+// Time the ideal turn-in takes from 5% to 95% of the way.
+export function idealTurnInTime(p) {
+  const k = p.T / p.tauIn;
+  const inv = (y) => Math.log1p(y * Math.expm1(k)) / k;
+  return (inv(0.95) - inv(0.05)) * p.T;
+}
+// Ideal scaled unwind, progress 1 - e^(-t): one shape whatever tau is.
+export const IDEAL_UNWIND = (() => {
+  const t5 = -Math.log(0.95), t95 = Math.log(20);
+  return Array.from({ length: N_SHAPE }, (_, i) => (1 - Math.exp(-(t5 + (i / (N_SHAPE - 1)) * (t95 - t5))) - 0.05) / 0.9);
+})();
+
+const rmsGap = (a, b) => Math.sqrt(a.reduce((s, v, i) => s + (v - b[i]) ** 2, 0) / a.length);
+
+// Your move between ws and we, as progress from level a0 to level a1,
+// scaled onto the 5%..95% band. Returns null if the move never got half way.
+export function scaledMove(trace, ws, we, a0, a1) {
+  const span = a1 - a0;
+  if (Math.abs(span) < 3) return null;
+  const pts = trace.filter(([t]) => t >= ws && t <= we);
+  if (pts.length < 4) return null;
+  const prog = pts.map(([t, a]) => [t, (a - a0) / span]);
+  const i5 = prog.findIndex(([, y]) => y >= 0.05);
+  if (i5 < 0) return null;
+  let i95 = prog.findIndex(([, y], i) => i > i5 && y >= 0.95);
+  let top = 0.95;
+  if (i95 < 0) {
+    // Never got all the way: use the furthest point it reached.
+    i95 = prog.reduce((bi, [, y], i) => (i > i5 && y > prog[bi][1] ? i : bi), i5);
+    top = prog[i95][1];
+    if (top < 0.5) return null;
+  }
+  // Interpolate the exact crossing times between samples.
+  const cross = (i, level) => {
+    if (i === 0) return prog[0][0];
+    const [t0, y0] = prog[i - 1], [t1, y1] = prog[i];
+    return y1 === y0 ? t1 : t0 + ((level - y0) / (y1 - y0)) * (t1 - t0);
+  };
+  const ts = cross(i5, 0.05);
+  const te = top === 0.95 ? cross(i95, 0.95) : prog[i95][0];
+  if (te - ts < 0.03) return null;
+  const curve = Array.from({ length: N_SHAPE }, (_, i) => {
+    const y = sampleAt(prog, ts + (i / (N_SHAPE - 1)) * (te - ts));
+    return (y - 0.05) / (top - 0.05);
+  });
+  return { curve, ts, te };
+}
+
+export function moveShape(move, kTarget) {
+  if (!move) return { score: 0, rms: 1 };
+  if (kTarget == null) {
+    const rms = rmsGap(move.curve, IDEAL_UNWIND);
+    return { score: 100 * clamp(1 - rms / SHAPE_ZERO, 0, 1), rms };
+  }
+  let best = Infinity, bestK = kTarget;
+  for (let j = 0; j <= 16; j++) {
+    const k = kTarget * K_RANGE[0] * (K_RANGE[1] / K_RANGE[0]) ** (j / 16);
+    const r = rmsGap(move.curve, idealTurnIn(k));
+    if (r < best) { best = r; bestK = k; }
+  }
+  return { score: 100 * clamp(1 - best / SHAPE_ZERO, 0, 1), rms: best, k: bestK };
+}
+
+// Cut every turn-in and unwind out of the trace, using the guide's timeline
+// shifted by your lag to find roughly where each one is.
+export function moveScores(trace, p, lag = 0) {
+  const { moves } = steerTimeline(p);
+  const endT = trace.length ? trace[trace.length - 1][0] : 0;
+  const k = p.T / p.tauIn;
+  const out = [];
+  let from = 0;      // where the next move's window starts
+  let level = trace.length ? trace[0][1] : 0;
+  moves.forEach((m, i) => {
+    if (m.phase === 'hold') return;
+    const hold = m.phase === 'turn-in' ? moves[i + 1] : null;
+    const next = moves.slice(i + 1).find((x) => x.phase !== 'hold');
+    if (m.phase === 'turn-in') {
+      const we = Math.min(endT, hold.end + lag);
+      const win = trace.filter(([t]) => t >= from && t <= we);
+      const peak = win.reduce((b, [t, a]) => (a * m.side > b[1] * m.side ? [t, a] : b), [from, level]);
+      const mv = scaledMove(trace, from, we, level, peak[1]);
+      const sh = moveShape(mv, k);
+      out.push({ phase: 'turn-in', ...sh, size: Math.abs(peak[1]), target: Math.abs(m.to), time: mv ? mv.te - mv.ts : null });
+      from = Math.max(from, Math.min(peak[0], we));
+      level = sampleAt(trace, we);
+    } else {
+      const we = next ? Math.min(endT, next.end + lag) : endT;
+      const mv = scaledMove(trace, from, we, level, 0);
+      out.push({ phase: 'unwind', ...moveShape(mv, null), time: mv ? mv.te - mv.ts : null });
+      // The next move starts where you reached the centre.
+      from = mv ? mv.te : from;
+      level = 0;
+    }
+  });
+  return out;
+}
+
+export function corrections(trace, p, lag = 0) {
   const A = Math.abs(p.angle);
   const tol = Math.max(3, 0.05 * A);
   const { moves } = steerTimeline(p);
   let n = 0;
-  // Overshoot past each turn-in's final angle, then wound back to it.
+  // Turning past your own final angle and winding back before the unwind.
   moves.forEach((m, i) => {
     if (m.phase !== 'turn-in') return;
     const hold = moves[i + 1];
-    const win = trace.filter(([t]) => t >= m.start && t < hold.end + 0.3).map(([t, a]) => [t, a * m.side]);
+    const win = trace.filter(([t]) => t >= m.start + Math.min(lag, 0) && t < hold.end + lag - 0.1).map(([t, a]) => [t, a * m.side]);
     if (!win.length) return;
     const peak = Math.max(...win.map(([, a]) => a));
     const afterPeak = win.slice(win.findIndex(([, a]) => a === peak));
-    if (peak > A + tol && afterPeak.some(([, a]) => a < peak - tol)) n++;
+    if (afterPeak.some(([, a]) => a < peak - tol)) n++;
   });
   // Overshoot past the centre at the end of the last unwind.
   const last = moves[moves.length - 1];
-  const tail = trace.filter(([t]) => t >= last.start).map(([, a]) => a * last.side);
+  const tail = trace.filter(([t]) => t >= last.start + lag).map(([, a]) => a * last.side);
   if (tail.length && Math.min(...tail) < -tol) n++;
   return n;
 }
 
+// Score = exponential shape only, minus 10 per jerk and per correction.
+// Size, timing and pace are measured for display.
 export function scoreRep(trace, p, jerks = 0) {
   const tl = steerTimeline(p);
-  const A = Math.abs(p.angle) || 1;
   const fit = bestLag(trace, p, tl.end);
-  const corr = corrections(trace, p);
-  const shapeScore = clamp(100 * (1 - fit.rms / (0.2 * A)), 0, 100);
-  const timingScore = clamp(100 * (1 - Math.abs(fit.lag) / 0.4), 0, 100);
-  const score = clamp(0.6 * shapeScore + 0.4 * timingScore - 10 * jerks - 10 * corr, 0, 100);
+  const mv = moveScores(trace, p, fit.lag);
+  const corr = corrections(trace, p, fit.lag);
+  const shapeScore = mean(mv.map((m) => m.score));
+  const ins = mv.filter((m) => m.phase === 'turn-in');
+  const timedIns = ins.filter((m) => m.time != null);
+  const score = clamp(shapeScore - 10 * jerks - 10 * corr, 0, 100);
   return {
     score: Math.round(score),
     shapeScore: Math.round(shapeScore),
-    timingScore: Math.round(timingScore),
-    offDeg: fit.rms,     // average gap after lining up, degrees
+    moves: mv.map((m) => ({ phase: m.phase, score: Math.round(m.score) })),
+    sizeDeg: mean(ins.map((m) => m.size)),            // your final angle (average over turn-ins)
+    targetDeg: Math.abs(p.angle),
+    pace: timedIns.length ? mean(timedIns.map((m) => m.time)) / idealTurnInTime(p) : null, // 1 = on pace, >1 slower
+    offDeg: fit.rms,     // average gap to the guide after lining up, degrees
     lag: fit.lag,        // + = you were late, - = early
     jerks,
     corrections: corr,
@@ -249,7 +368,7 @@ export class SteeringSession {
       avg: Math.round(mean(reps.map((r) => r.score))),
       best: reps.length ? Math.max(...reps.map((r) => r.score)) : 0,
       shape: Math.round(mean(reps.map((r) => r.shapeScore))),
-      timing: Math.round(mean(reps.map((r) => r.timingScore))),
+      size: mean(reps.map((r) => r.sizeDeg)),
       lag: mean(reps.map((r) => r.lag)),
       jerks: reps.reduce((s, r) => s + r.jerks, 0),
       corrections: reps.reduce((s, r) => s + r.corrections, 0),

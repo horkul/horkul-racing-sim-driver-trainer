@@ -8,6 +8,14 @@ import { readIbt } from './ibt.js';
 import { lineChart, COLORS } from './charts.js';
 
 const GAUGE_MAX = 15; // degrees shown on the gauges
+const STALE_MS = 500;  // silence the alerts when telemetry stops this long
+const TEST_STEPS = [   // axles sounding, ms, what the page says
+  [['front'], 2000, 'Playing: front in window (low note)'],
+  [[], 500, ''],
+  [['rear'], 2000, 'Playing: rear in window (high note)'],
+  [[], 500, ''],
+  [['front', 'rear'], 2000, 'Playing: both in window (both notes)'],
+];
 const REAR_COLOR = '#c792ff';
 const BAND_FILL = 'rgba(94, 200, 255, 0.14)';
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -31,6 +39,10 @@ export function initSlip(app) {
   let carSeen = null;
   let ibt = null;           // { data, laps, car, track, name }
   let replay = null;        // { samples, i, t0 }
+  let testing = false;      // the sound test is playing
+  let testTimer = null;
+  let watchdog = null;
+  let lastT = null;         // time of the last sample used
 
   const profile = () => profiles[cfg.profile] || Object.values(profiles)[0];
   const rebuildTracker = () => { tracker = new SlipTracker(profile(), cfg); };
@@ -77,7 +89,7 @@ export function initSlip(app) {
   // ---- live telemetry ----
   app.onTelemetry((d) => {
     if (!d.connected) {
-      if (source === 'live') { source = 'none'; reading = null; }
+      if (source === 'live') { source = 'none'; reading = null; silence(); }
       lastStatus = d.reason || 'not connected';
       return;
     }
@@ -92,11 +104,47 @@ export function initSlip(app) {
   });
 
   function feed(s) {
+    // While iRacing is paused the helper repeats the same sample. Skipping it
+    // lets the watchdog end the note.
+    if (s.onTrack && s.t != null && s.t === lastT) return;
+    lastT = s.t;
     if (!tracker) rebuildTracker();
     reading = s.onTrack ? tracker.update(s) : { valid: false, alerts: [] };
     reading.speed = s.speed;
-    for (const axle of reading.alerts) axle === 'front' ? app.sound.slipFront() : app.sound.slipRear();
+    if (reading.alerts.length) { stopTest(); app.sound.setSlipNotes(reading.alerts); } else silence();
+    // Telemetry can just stop (iRacing paused, tab hidden during a replay), so
+    // a timer ends the note. The frame loop doesn't run in the background.
+    clearTimeout(watchdog);
+    watchdog = setTimeout(silence, STALE_MS);
   }
+  function silence() { if (!testing) app.sound.setSlipNotes([]); } // never cuts off a sound test
+
+  // ---- sound test: the same notes as the live alerts, without iRacing ----
+  const testBtn = $('[data-act="test-sound"]');
+  const testInfo = $('[data-val="test-info"]');
+  const TEST_HINT = testInfo.textContent;
+  function startTest() {
+    if (!app.sound.on) { testInfo.textContent = 'Sound is off. Turn it on with the Sound button at the top.'; return; }
+    testing = true;
+    testBtn.textContent = 'Stop test';
+    stepTest(0);
+  }
+  function stepTest(i) {
+    if (i >= TEST_STEPS.length) { stopTest(); return; }
+    const [axles, ms, text] = TEST_STEPS[i];
+    app.sound.setSlipNotes(axles);
+    if (text) testInfo.textContent = text;
+    testTimer = setTimeout(() => stepTest(i + 1), ms);
+  }
+  function stopTest() {
+    if (!testing) return;
+    clearTimeout(testTimer);
+    testing = false;
+    app.sound.setSlipNotes([]);
+    testBtn.textContent = 'Test alert sounds';
+    testInfo.textContent = TEST_HINT;
+  }
+  testBtn.addEventListener('click', () => (testing ? stopTest() : startTest()));
 
   // ---- gauges ----
   function drawGaugeWindows() {
@@ -219,6 +267,7 @@ export function initSlip(app) {
   function stopReplay() {
     if (!replay) return;
     replay = null;
+    silence();
     replayBtn.textContent = 'Replay lap';
     source = 'none';
     reading = null;
@@ -281,6 +330,7 @@ export function initSlip(app) {
   // ---- frame ----
   function frame() {
     if (replay) stepReplay();
+    if (testing && !app.sound.on) stopTest(); // sound switched off mid-test
     if (root.classList.contains('active')) { drawGauges(); drawStatus(); }
     requestAnimationFrame(frame);
   }
@@ -293,5 +343,5 @@ export function initSlip(app) {
   requestAnimationFrame(frame);
   window.addEventListener('resize', drawLap);
   app.slip = { tracker: () => tracker, reading: () => reading, profiles: () => profiles }; // for tests and the console
-  return { redraw: () => { drawGaugeWindows(); drawLap(); } };
+  return { redraw: () => { drawGaugeWindows(); drawLap(); }, hide: stopTest };
 }

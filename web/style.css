@@ -27,6 +27,11 @@ button, select, input { font: inherit; color: inherit; }
 .status { margin-left: auto; display: flex; gap: 8px; align-items: center; }
 .pill { border: 1px solid var(--line); background: var(--panel-2); border-radius: 999px; padding: 4px 12px; font-size: 13px; }
 button.pill { cursor: pointer; }
+.pill.volume { display: flex; align-items: center; gap: 2px; padding: 0 4px; }
+.pill.volume button { width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--text); font-size: 18px; line-height: 1; cursor: pointer; }
+.pill.volume button:hover:not(:disabled) { background: var(--line); }
+.pill.volume button:disabled { opacity: 0.35; cursor: default; }
+.pill.volume output { min-width: 4ch; text-align: center; }
 .pill.on { border-color: var(--good); color: var(--good); }
 .pill.off { color: var(--muted); }
 .pill.warn { border-color: var(--warn); color: var(--warn); }
@@ -99,6 +104,7 @@ button.busy { border-color: var(--target); color: var(--target); }
 .side .check { display: flex; gap: 8px; align-items: center; }
 .side .ranges input { width: 64px; }
 .side .hint { margin: -4px 0 6px; font-size: 12px; }
+.side [data-act="test-sound"] + .hint { margin-top: 6px; }
 .stage { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .live-row { display: grid; grid-template-columns: auto 1fr 240px; gap: 16px; align-items: center; }
 .wheel-pair { display: flex; gap: 12px; }
@@ -196,7 +202,8 @@ button.primary.stop { background: var(--bad); color: #fff; }
 
 /* ---- steering session view: the wheels take over the screen ---- */
 body.in-session .inputs { display: none; }
-.mode.drill.session.active { grid-template-columns: 1fr; min-height: calc(100vh - 100px); }
+.mode.drill.session.active { grid-template-columns: 1fr; }
+body.in-session { overflow: hidden; }
 .drill.session .side, .drill.session .history { display: none; }
 .drill.session .stage { gap: 10px; }
 .drill.session .live-row { display: flex; flex-direction: column; align-items: center; gap: 8px; }
@@ -204,7 +211,7 @@ body.in-session .inputs { display: none; }
 .drill.session .session-status .big { font-size: 56px; min-width: 3.5em; }
 .drill.session .session-status .sub { margin: 0; }
 .drill.session .wheel-pair { order: 1; gap: 4vw; }
-.drill.session .wheel-fig .wheel { width: min(40vw, calc(100vh - 430px)); height: min(40vw, calc(100vh - 430px)); min-width: 200px; min-height: 200px; }
+.drill.session .wheel-fig .wheel { width: min(40vw, calc(100vh - 470px)); height: min(40vw, calc(100vh - 470px)); min-width: 200px; min-height: 200px; }
 .drill.session .wheel-fig figcaption { font-size: 20px; margin-top: 6px; }
 .drill.session .score-card { order: 2; display: flex; align-items: center; gap: 16px; padding: 6px 14px; }
 .drill.session .score-card .score { font-size: 32px; }

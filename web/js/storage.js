@@ -13,6 +13,7 @@ export function defaults() {
     mode: 'steer',
     sound: false,            // old key, no longer read
     soundOn: true,           // sound is on unless the user turns it off
+    volume: 50,              // app-wide volume, percent
     device: null,            // gamepad id the user picked
     source: 'gamepad',       // 'gamepad' | 'demo'
     mappings: {},            // gamepad id -> mapping
@@ -68,7 +69,7 @@ export class Store {
   exportJson() { return JSON.stringify(this.data, null, 2); }
   importJson(text) {
     const parsed = JSON.parse(text);
-    if (!parsed || parsed.version !== 1) throw new Error('Not an iRacing Driver Trainer export');
+    if (!parsed || parsed.version !== 1) throw new Error('Not a Horkul Racing Sim Driver Trainer export');
     this.data = merge(defaults(), parsed);
     this.save();
   }

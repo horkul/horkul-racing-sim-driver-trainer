@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""iRacing Driver Trainer: local helper.
+"""Horkul Racing Sim Driver Trainer: local helper.
 
 Serves the trainer page at http://localhost:8765 and streams iRacing
 telemetry to it for slip angle mode. Browsers only let a page read the wheel and pedals
@@ -161,7 +161,7 @@ class Handler(SimpleHTTPRequestHandler):
         path = self.path.split("?")[0]
         if path == "/api/status":
             latest = TELEMETRY.latest
-            return self._json({"app": "iRacing Driver Trainer", "version": VERSION, "iracing": latest})
+            return self._json({"app": "Horkul Racing Sim Driver Trainer", "version": VERSION, "iracing": latest})
         if path == "/stream":
             return self._stream()
         return super().do_GET()
@@ -196,7 +196,7 @@ class Handler(SimpleHTTPRequestHandler):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="iRacing Driver Trainer helper")
+    ap = argparse.ArgumentParser(description="Horkul Racing Sim Driver Trainer helper")
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--no-browser", action="store_true", help="don't open the page")
     ap.add_argument("--fake-iracing", action="store_true", help="send made-up telemetry instead of reading iRacing")
@@ -209,7 +209,7 @@ def main():
     server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     server.daemon_threads = True
     url = f"http://localhost:{args.port}/"
-    print(f"iRacing Driver Trainer {VERSION}")
+    print(f"Horkul Racing Sim Driver Trainer {VERSION}")
     print(f"Open {url}  (Ctrl+C to stop)")
     if not args.no_browser:
         threading.Timer(0.5, lambda: webbrowser.open(url)).start()

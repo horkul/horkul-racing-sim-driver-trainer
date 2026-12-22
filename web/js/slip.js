@@ -34,7 +34,7 @@ export const SLIP_DEFAULTS = {
   smoothing: 0.1,         // s, first-order low-pass
   alertFront: true,
   alertRear: true,
-  alertEvery: 0.25,       // s between alert tones while in the window
+  alertHold: 0.2,         // s an alert note is kept after leaving the window
 };
 
 export const defaultProfiles = () => ({ [MX5_CUP.id]: { ...MX5_CUP, front: [...MX5_CUP.front], rear: [...MX5_CUP.rear] } });
@@ -69,7 +69,8 @@ export const inWindow = (deg, [lo, hi]) => Math.abs(deg) >= lo && Math.abs(deg) 
 
 // Streaming estimate: low-speed filter, smoothing and alert timing.
 // update() takes { t, vx, vy, r, steer, speed } (speed in m/s) and returns
-// { valid, front, rear, balance, alerts: ['front'|'rear'] }.
+// { valid, front, rear, balance, alerts: ['front'|'rear'] }, where alerts lists
+// the axles whose note should be sounding now.
 export class SlipTracker {
   constructor(profile, cfg = {}) {
     this.profile = profile;
@@ -80,13 +81,13 @@ export class SlipTracker {
     this.prevT = null;
     this.front = null;
     this.rear = null;
-    this.lastAlert = { front: -Infinity, rear: -Infinity };
+    this.lastIn = { front: -Infinity, rear: -Infinity };
   }
   update(s) {
     const out = { valid: false, front: null, rear: null, balance: null, alerts: [] };
     const speedKmh = (s.speed ?? s.vx) * 3.6;
     const raw = speedKmh >= this.cfg.minSpeed ? slipAngles(s, this.profile) : null;
-    if (!raw) { this.front = this.rear = null; this.prevT = s.t; return out; }
+    if (!raw) { this.reset(); this.prevT = s.t; return out; }
     if (this.front == null || this.prevT == null || s.t <= this.prevT || s.t - this.prevT > 0.5) {
       this.front = raw.front; this.rear = raw.rear;
     } else {
@@ -101,10 +102,9 @@ export class SlipTracker {
     out.balance = balance(this.front, this.rear);
     for (const axle of ['front', 'rear']) {
       const on = axle === 'front' ? this.cfg.alertFront : this.cfg.alertRear;
-      if (on && inWindow(this[axle], this.profile[axle]) && s.t - this.lastAlert[axle] >= this.cfg.alertEvery) {
-        this.lastAlert[axle] = s.t;
-        out.alerts.push(axle);
-      }
+      if (inWindow(this[axle], this.profile[axle])) this.lastIn[axle] = s.t;
+      const since = s.t - this.lastIn[axle]; // negative if the session clock restarted
+      if (on && since >= 0 && since <= this.cfg.alertHold) out.alerts.push(axle);
     }
     return out;
   }

@@ -1,7 +1,7 @@
 // App shell: mode switch, status bar, live inputs, Setup panel.
 import { GamepadSource, FakeSource, demoScript, CONTROLS, AxisWatcher } from './input.js';
 import { Store } from './storage.js';
-import { Sound } from './sound.js';
+import { Sound, VOLUME_STEP } from './sound.js';
 import { initSteer } from './steer-ui.js';
 import { initTrail } from './trail-ui.js';
 import { initSlip } from './slip-ui.js';
@@ -57,6 +57,7 @@ window.addEventListener('gamepaddisconnected', () => { renderDeviceList(); });
 const screens = {};
 function setMode(mode) {
   store.set('mode', mode);
+  for (const [k, s] of Object.entries(screens)) if (k !== mode && s && s.hide) s.hide();
   requestAnimationFrame(() => screens[mode] && screens[mode].redraw());
   $$('.modes button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.mode === mode)));
   $$('.mode').forEach((p) => p.classList.toggle('active', p.dataset.panel === mode));
@@ -80,6 +81,19 @@ $('#btn-sound').addEventListener('click', () => {
   setPill($('#btn-sound'), on ? 'Sound on' : 'Sound off', on ? 'on' : 'off');
   if (on) sound.test();
 });
+
+// App-wide volume.
+function setVolume(percent) {
+  const v = sound.setVolume(percent);
+  $('#vol-value').textContent = `${v}%`;
+  $('#vol-down').disabled = v <= 0;
+  $('#vol-up').disabled = v >= 100;
+  return v;
+}
+function stepVolume(d) { store.set('volume', setVolume(sound.volume + d)); sound.previewVolume(); }
+setVolume(store.get('volume'));
+$('#vol-down').addEventListener('click', () => stepVolume(-VOLUME_STEP));
+$('#vol-up').addEventListener('click', () => stepVolume(VOLUME_STEP));
 
 // iRacing helper status (real telemetry arrives in step 4).
 function watchHelper() {
@@ -127,7 +141,8 @@ function renderLive() {
   }
   const steer = s ? s.steerDeg : 0;
   $('#steer-val').textContent = Math.round(steer);
-  $('#wheel').style.transform = `rotate(${steer}deg)`;
+  // Rotate the drawing inside the SVG, not the SVG box, so the page never grows scroll bars.
+  $('#wheel .rot').setAttribute('transform', `rotate(${steer})`);
   for (const p of ['gas', 'brake', 'clutch']) {
     const v = s ? s[p] : 0;
     const el = $(`.pedal[data-pedal="${p}"]`);
@@ -285,7 +300,7 @@ $('#import').addEventListener('change', async (e) => {
   try {
     store.importJson(await file.text());
     $('#io-msg').textContent = 'Imported.';
-    renderDeviceList(); renderControls(); setMode(store.get('mode'));
+    renderDeviceList(); renderControls(); setVolume(store.get('volume')); setMode(store.get('mode'));
   } catch (err) {
     $('#io-msg').textContent = 'Could not import: ' + err.message;
   }

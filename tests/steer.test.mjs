@@ -80,12 +80,11 @@ test('following with sensor noise still scores high and finds no jerks', () => {
   assert.ok(r.score >= 85, JSON.stringify(r));
 });
 
-test('a late driver is caught by timing, not shape', () => {
+test('a late driver: lag is reported but the score stays high', () => {
   const tr = trace((t) => ideal(t - 0.2));
   const r = scoreRep(tr, P, jerksOf(tr));
   assert.ok(Math.abs(r.lag - 0.2) < 0.03, `lag ${r.lag}`);
-  assert.ok(r.shapeScore >= 90, `shape ${r.shapeScore}`);
-  assert.ok(r.timingScore <= 55, `timing ${r.timingScore}`);
+  assert.ok(r.score >= 90, `score ${r.score}`);
 });
 
 test('a stabbed turn-in (stop, then push again) counts a jerk', () => {
@@ -245,4 +244,38 @@ test('slalom: random mode keeps the slalom and picks the first side', () => {
 
 test('defaults: no pause between repetitions', () => {
   assert.equal(STEER_DEFAULTS.pause, 0);
+});
+
+// ---- exponential-shape scoring ----
+test('score: turning more or less, early or late, keeps a high score if the curve is exponential', () => {
+  for (const [scale, shift] of [[1.3, 0.25], [0.7, -0.15], [0.6, 0.3]]) {
+    const tr = trace((t) => scale * ideal(t - shift), P, 0.5);
+    const r = scoreRep(tr, P, jerksOf(tr));
+    assert.ok(r.score >= 90, `scale ${scale} shift ${shift}: score ${r.score} ${JSON.stringify(r.moves)}`);
+    assert.ok(Math.abs(r.sizeDeg - 90 * scale) < 2, `size ${r.sizeDeg}`);
+  }
+});
+
+test('score: a gentler or sharper exponential still counts, within the allowed bend', () => {
+  for (const tauIn of [0.4, 0.15]) {
+    const q = { ...P, tauIn };
+    const tr = trace((t) => steerTarget(t, q).angle);
+    assert.ok(scoreRep(tr, P, 0).score >= 90, `tauIn ${tauIn}`);
+  }
+});
+
+test('score: linear and S-shaped moves score low', () => {
+  const lin = (t) => (t < 0.6 ? 150 * t : t < 1.6 ? 90 : Math.max(0, 90 - (90 * (t - 1.6)) / 1.2));
+  const s = (t) => 90 * (t < 0.6 ? (1 - Math.cos((Math.PI * t) / 0.6)) / 2 : t < 1.6 ? 1 : t < 2.4 ? (1 + Math.cos((Math.PI * (t - 1.6)) / 0.8)) / 2 : 0);
+  for (const [n, f] of [['linear', lin], ['s-curve', s]]) {
+    const r = scoreRep(trace(f), P, 0);
+    assert.ok(r.score <= 40, `${n} ${r.score}`);
+  }
+});
+
+test('score: slalom with smaller angles and late still scores high', () => {
+  const tr = trace((t) => 0.8 * steerTarget(t - 0.2, S).angle, S, 0.5);
+  const r = scoreRep(tr, S, 0);
+  assert.equal(r.moves.length, 4);
+  assert.ok(r.score >= 85, `score ${r.score} ${JSON.stringify(r.moves)}`);
 });

@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>iRacing Driver Trainer</title>
+<title>Horkul Racing Sim Driver Trainer</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header class="topbar">
-  <div class="brand"><span class="mark"></span><span>iRacing Driver Trainer</span></div>
+  <div class="brand"><span class="mark"></span><span>Horkul Racing Sim Driver Trainer</span></div>
   <nav class="modes" role="tablist" aria-label="Mode">
     <button role="tab" data-mode="slip">Slip angles</button>
     <button role="tab" data-mode="trail">Trail braking</button>
@@ -18,6 +18,11 @@
     <span id="st-wheel" class="pill off" title="Wheel and pedals">Wheel: not found</span>
     <span id="st-iracing" class="pill off" title="iRacing telemetry (slip angle mode)">iRacing: off</span>
     <button id="btn-sound" class="pill off" title="Browsers allow sound only after a click">Sound off</button>
+    <div class="pill volume" role="group" aria-label="Volume">
+      <button id="vol-down" type="button" aria-label="Volume down" title="Volume down">−</button>
+      <output id="vol-value" title="Volume of every sound">50%</output>
+      <button id="vol-up" type="button" aria-label="Volume up" title="Volume up">+</button>
+    </div>
     <button id="btn-setup" class="pill">Setup</button>
   </div>
 </header>
@@ -36,6 +41,8 @@
       <h3>Alerts</h3>
       <label class="check"><input data-slip="alertFront" type="checkbox"> Front in window: low tone</label>
       <label class="check"><input data-slip="alertRear" type="checkbox"> Rear in window: high tone</label>
+      <button data-act="test-sound" type="button">Test alert sounds</button>
+      <p class="hint" data-val="test-info">Plays the front note, the rear note, then both. iRacing isn't needed.</p>
       <label>Minimum speed <output data-out="minSpeed"></output><input data-slip="minSpeed" type="range" min="0" max="100" step="5"></label>
       <p class="hint">Below this the estimate isn't reliable, so nothing is shown.</p>
     </aside>
@@ -176,8 +183,8 @@
     <div class="stage">
       <div class="live-row">
         <div class="wheel-pair">
-          <figure class="wheel-fig"><svg class="wheel guide" data-wheel="guide" viewBox="-60 -60 120 120"><circle r="50" class="rim"/><path d="M-50 0 L-14 4 M50 0 L14 4 M0 14 L0 50" class="spoke"/><circle r="14" class="hub"/><rect x="-2.5" y="-57" width="5" height="12" rx="1" class="topmark"/></svg><figcaption>Guide <b data-val="guide">0°</b></figcaption></figure>
-          <figure class="wheel-fig"><svg class="wheel" data-wheel="you" viewBox="-60 -60 120 120"><circle r="50" class="rim"/><path d="M-50 0 L-14 4 M50 0 L14 4 M0 14 L0 50" class="spoke"/><circle r="14" class="hub"/><rect x="-2.5" y="-57" width="5" height="12" rx="1" class="topmark"/></svg><figcaption>You <b data-val="you">0°</b></figcaption></figure>
+          <figure class="wheel-fig"><svg class="wheel guide" data-wheel="guide" viewBox="-60 -60 120 120"><g class="rot"><circle r="50" class="rim"/><path d="M-50 0 L-14 4 M50 0 L14 4 M0 14 L0 50" class="spoke"/><circle r="14" class="hub"/><rect x="-2.5" y="-57" width="5" height="12" rx="1" class="topmark"/></g></svg><figcaption>Guide <b data-val="guide">0°</b></figcaption></figure>
+          <figure class="wheel-fig"><svg class="wheel" data-wheel="you" viewBox="-60 -60 120 120"><g class="rot"><circle r="50" class="rim"/><path d="M-50 0 L-14 4 M50 0 L14 4 M0 14 L0 50" class="spoke"/><circle r="14" class="hub"/><rect x="-2.5" y="-57" width="5" height="12" rx="1" class="topmark"/></g></svg><figcaption>You <b data-val="you">0°</b></figcaption></figure>
         </div>
         <div class="session-status">
           <div class="big" data-val="status">Ready</div>
@@ -214,12 +221,12 @@
 
   <section class="inputs" aria-label="Live inputs">
     <div class="wheel-box">
-      <svg id="wheel" class="wheel" viewBox="-60 -60 120 120" aria-hidden="true">
+      <svg id="wheel" class="wheel" viewBox="-60 -60 120 120" aria-hidden="true"><g class="rot">
         <circle r="50" class="rim"/>
         <path d="M-50 0 L-14 4 M50 0 L14 4 M0 14 L0 50" class="spoke"/>
         <circle r="14" class="hub"/>
         <rect x="-2.5" y="-57" width="5" height="12" rx="1" class="topmark"/>
-      </svg>
+      </g></svg>
       <div class="readout"><span id="steer-val">0</span><small>°</small></div>
     </div>
     <div class="pedals">
